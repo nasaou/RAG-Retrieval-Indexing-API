@@ -3,7 +3,7 @@ from fastapi import FastAPI, HTTPException
 from langchain_core.documents import Document
 
 from schemas import IndexRequest, RetrieveRequest, RetrieveResponse, DocumentModel
-from service import HybridRetrieverService, hybrid_retrieve
+from service import HybridRetrieverService, hybrid_retrieve, set_retriever
 from config import settings
 
 app = FastAPI(title="RAG Retrieval & Indexing API")
@@ -19,7 +19,7 @@ async def index_documents(request: IndexRequest):
         docs = [Document(page_content=d.page_content, metadata=d.metadata) for d in request.documents]
         
         # Initialize retriever (this builds and saves the index)
-        HybridRetrieverService(documents=docs, rebuild_cache=request.rebuild_cache)
+        set_retriever(HybridRetrieverService(documents=docs, rebuild_cache=request.rebuild_cache))
         
         return {"message": f"Successfully indexed {len(docs)} documents."}
     except Exception as e:

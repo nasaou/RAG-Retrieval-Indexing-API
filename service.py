@@ -141,8 +141,22 @@ def normalize_scores(scores: list[float]) -> list[float]:
         return [1.0] * len(scores) if max_s > 0 else [0.0] * len(scores)
     return [(s - min_s) / (max_s - min_s) for s in scores]
 
+_retriever: HybridRetrieverService | None = None
+
+def get_retriever() -> HybridRetrieverService:
+    """Return the shared retriever. The embedding model and the index are loaded once, not on every request."""
+    global _retriever
+    if _retriever is None:
+        _retriever = HybridRetrieverService()
+    return _retriever
+
+def set_retriever(retriever: HybridRetrieverService) -> None:
+    """Replace the shared retriever, for example after /index rebuilds the index."""
+    global _retriever
+    _retriever = retriever
+
 def hybrid_retrieve(query: str, top_k: int = 3, semantic_weight: float = 0.7, lexical_weight: float = 0.3, enable_rerank: bool = True) -> dict[str, Any]:
-    retriever = HybridRetrieverService()
+    retriever = get_retriever()
     
     # Increase candidate count for merging
     k_candidates = top_k * 4

@@ -1,104 +1,47 @@
-# RAG Retrieval & Indexing API
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/hero-dark.svg"><img alt="RAG Retrieval and Indexing API: recall at 10 of 0.84 on SciFact, 0.04 seconds per query without rerank (was 0.6), 135 labelled queries." src="docs/images/readme/hero.svg" width="100%"></picture>
 
-A high-performance standalone service for document indexing and hybrid retrieval. This API is designed to be the retrieval backbone for RAG (Retrieval-Augmented Generation) pipelines, focusing strictly on finding the most relevant context without generation overhead.
+<br>
 
-## 🏗️ Architecture
+## What it does
 
-The system uses a **Hybrid Retrieval** strategy followed by a **Cross-Encoder Reranker** to achieve state-of-the-art accuracy.
+A small service that only does retrieval. You send it documents once. Later you send a question and it returns the most relevant passages. It does not call a language model.
 
-```mermaid
-graph TD
-    A[User Query] --> B[Hybrid Search]
-    B --> C[FAISS: Semantic Search]
-    B --> D[BM25: Lexical Search]
-    C --> E[Score Normalization & Merging]
-    D --> E
-    E --> F[Top-K Candidates]
-    F --> G[Cross-Encoder Reranker]
-    G --> H[Final Ranked Documents]
-```
+Each query runs two searches: meaning (FAISS with MiniLM embeddings) and keywords (BM25). The two scores are merged, 70% meaning and 30% keywords. An optional cross-encoder can then re-order the best candidates.
 
-### Components
-1.  **Semantic Search (FAISS)**: Uses `sentence-transformers/all-MiniLM-L6-v2` to understand the meaning of the query.
-2.  **Lexical Search (BM25)**: Uses the `rank-bm25` algorithm to match exact keywords and terminology.
-3.  **Hybrid Merging**: Combines scores from both methods using configurable weights (default: 70% Semantic, 30% Lexical).
-4.  **Reranking**: Uses `cross-encoder/ms-marco-MiniLM-L-6-v2` to perform a deep semantic comparison between the query and the top candidates.
+## Numbers
 
----
+Measured with the service's own retrieval code on SciFact, a public benchmark of 5,183 science abstracts. I used 135 of its 300 labelled test queries, taken in query-ID order. Recall is the share of the labelled relevant documents found in the top results.
 
-## 🚀 Quick Start
+| Top results | Recall, no rerank | Recall, with rerank |
+|---|---|---|
+| 3 | 0.713 | 0.734 |
+| 10 | 0.841 | 0.835 |
 
-### Prerequisites
-- Python 3.12+
-- [uv](https://docs.astral.sh/uv/) (recommended for dependency management)
+The reranker puts the right document slightly higher (mean reciprocal rank at 3: 0.652 to 0.680). That gain is small for 135 queries and I would not call it proven. It also costs time: about 1.4 s per query with it, 0.04 s without, on a 2-CPU laptop.
 
-### Installation
-1. Clone the repository and navigate to the folder.
-2. Install dependencies:
-   ```bash
-   uv sync
-   ```
-3. Create a `.env` file with your Hugging Face token:
-   ```env
-   HF_TOKEN=your_huggingface_token
-   ```
+The fix: the service used to reload the embedding model and the index from disk on every request. It now loads them once. Query time without rerank went from 0.6 s to 0.04 s, and the results are identical (checked on 15 queries).
 
-### Running the API
+Limits: SciFact is public science text, not your own documents. Only 135 of 300 queries were run. One machine, CPU only.
+
+## Run it
+
 ```bash
-uv run uvicorn main:app --host 0.0.0.0 --port 8000
+uv sync
+echo "HF_TOKEN=your_token" > .env
+uv run uvicorn main:app --port 8000
 ```
 
----
+Then `POST /index` with your documents and `POST /retrieve` with a query. Set `"enable_rerank": false` to skip the reranker.
 
-## 🛠️ API Usage
+## Where things are
 
-### 1. Index Documents
-Store your knowledge base.
-- **Endpoint**: `POST /index`
-- **Body**:
-  ```json
-  {
-    "documents": [
-      {"page_content": "Your text here", "metadata": {"source": "manual"}}
-    ],
-    "rebuild_cache": false
-  }
-  ```
+| File | What it does |
+|---|---|
+| `service.py` | Hybrid search, score merge, reranker, shared retriever |
+| `main.py` | The API: `/index`, `/retrieve`, `/health` |
+| `schemas.py` | Request and response models |
+| `test_api.py` | Indexes a few sample documents and runs one query |
 
-### 2. Retrieve Context
-Search for the most relevant documents.
-- **Endpoint**: `POST /retrieve`
-- **Body**:
-  ```json
-  {
-    "query": "How do I setup the API?",
-    "top_k": 3,
-    "enable_rerank": true
-  }
-  ```
+## Not done yet
 
----
-
-## 🐳 Docker Deployment
-
-The service is fully containerized using `uv` for minimal image size and fast startup.
-
-### Build Image
-```bash
-docker build -t retrieval-api .
-```
-
-### Run Container
-```bash
-docker run -p 8000:8000 --env-file .env retrieval-api
-```
-
----
-
-## 🧪 Testing
-
-A test script is provided to verify the full flow:
-```bash
-uv run python test_api.py
-```
-This script indexes sample data and runs a retrieval query to confirm the hybrid system is functioning correctly.
+No evaluation on your own documents, no automatic test suite, and the cache is a local folder, so it suits one instance.
